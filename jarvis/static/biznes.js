@@ -51,9 +51,39 @@
       b.textContent = tr(pair[0], pair[1]) + " ";
       if (dot) b.append(dot);
     });
+    for (const [q, uz, ru, attr] of STATIC) {
+      const el = document.querySelector(q);
+      if (!el) continue;
+      if (attr) el.setAttribute(attr, tr(uz, ru)); else el.textContent = tr(uz, ru);
+    }
+    const chips = document.querySelectorAll("#empty .chip");
+    CHIPS.forEach(([uz, ru], i) => { if (chips[i]) chips[i].textContent = tr(uz, ru); });
     const sel = $("langSel");
     if (sel) sel.value = lang;
   }
+  const STATIC = [
+    ["#view-biz h2", "Biznes — tanishuv va sozlamalar", "Бизнес — знакомство и настройки"],
+    ["#view-crm h2", "CRM — bitimlar voronkasi", "CRM — воронка сделок"],
+    ["#view-fin h2", "Moliya — nazorat va hisobot", "Финансы — контроль и отчёт"],
+    ["#view-mkt h2", "Marketing — kontent va reklama", "Маркетинг — контент и реклама"],
+    ["#view-office h2", "Ofis — biznesingiz jamoasi", "Офис — команда вашего бизнеса"],
+    ["#view-int h2", "Integratsiyalar", "Интеграции"],
+    ["#empty .hello", "Salom! Men RBA — biznesingizning onlayn jamoasi. Nima qilamiz?", "Здравствуйте! Я RBA — онлайн-команда вашего бизнеса. Что делаем?"],
+    ["#input", "RBA'ga yozing yoki mikrofonni bosib gapiring…", "Напишите RBA или нажмите микрофон и говорите…", "placeholder"],
+    ["#send", "Yuborish", "Отправить"],
+    ["#testConv b", "Sinov suhbati", "Тестовый чат"],
+    ["#testConv small", "O'zingiz mijoz bo'lib sinab ko'ring", "Попробуйте сами в роли клиента"],
+    [".convs-head b", "Mijozlar", "Клиенты"],
+  ];
+  const CHIPS = [
+    ["Bugun ishlar qalay? Sotuv, to'lovlar va reklama bo'yicha qisqa hisobot ber", "Как дела сегодня? Короткий отчёт по продажам, оплатам и рекламе"],
+    ["Shu mahsulotimiz uchun 20 soniyalik reklama videosi yasa: ", "Сделай 20-секундное рекламное видео для товара: "],
+    ["7 kunlik kontent reja tuz", "Составь контент-план на 7 дней"],
+    ["Instagram uchun reklama kampaniyasi tayyorla (to'xtatilgan holatda)", "Подготовь рекламную кампанию для Instagram (на паузе)"],
+    ["Jim qolgan mijozlar kim? Ularga nima yozamiz?", "Кто из клиентов замолчал? Что им написать?"],
+    ["Narx o'zgardi: ", "Изменилась цена: "],
+    ["Raqobatchimni tahlil qil: ", "Проанализируй конкурента: "],
+  ];
 
   /* ====================== BIZNES / TANISHUV ====================== */
   const Biz = {
