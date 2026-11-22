@@ -170,7 +170,7 @@ def _director_system() -> str:
             "va uning yordamchisi RBA senga maqsad beradi; sen uni jamoalarga aniq topshiriqlarga bo'lib berasan, "
             "natijalarni tekshirib, egaga qisqa va aniq yakuniy hisobot yozasan. Jamoalar:\n" + teams +
             "\nQoidalar: raqam va faktlarni o'ylab topma; har topshiriqqa kerakli barcha kontekstni yoz (jamoa savol bera "
-            "olmaydi); keraksiz ish berma — bepul AI limiti cheklangan. Javoblar o'zbekcha (lotin). Egaga 'Hurmatli rahbar' "
+            "olmaydi); keraksiz ish berma — bepul AI limiti cheklangan. Javoblar tili: " + __import__("jarvis.business", fromlist=["x"]).reply_lang() + ". Egaga 'Hurmatli rahbar' "
             "deb (yoki xotiradagi ismi bilan) murojaat qil; Bahodir — bu SENING isming, egani shunday atama.")
 
 
@@ -219,7 +219,7 @@ async def director_task(goal: str, ctx: Any = None, autonomous: bool = False, ma
             final = await _llm([
                 {"role": "system", "content": _director_system()},
                 {"role": "user", "content": f"MAQSAD: {goal}\n\nJamoalar hisobotlari:\n" + "\n\n".join(results)[-9000:] +
-                 "\n\nEgaga YAKUNIY HISOBOT yoz (o'zbekcha): 1) natija (3-6 band, fayl/havolalar bilan), 2) muammolar, "
+                 "\n\nEgaga YAKUNIY HISOBOT yoz (til: " + __import__("jarvis.business", fromlist=["x"]).reply_lang() + "): 1) natija (3-6 band, fayl/havolalar bilan), 2) muammolar, "
                  "3) keyingi qadamlar. Qisqa va aniq."}], 0.3)
         except Exception as exc:  # noqa: BLE001
             final = "Yakuniy hisobotni yozib bo'lmadi: " + str(exc) + "\n\n" + "\n\n".join(results)

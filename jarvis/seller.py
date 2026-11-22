@@ -607,8 +607,8 @@ class Seller:
             convo = "(Bu telefon qo'ng'irog'i edi — AI yordamchi ko'tarib gaplashdi.)\n" + convo
         try:
             res = await router.chat([
-                {"role": "system", "content": "Sen egasiga hisobot beradigan yordamchisan. Suhbatni o'zbek tilida "
-                 "3-5 qisqa qatorda yoz: kim yozdi, nima so'radi, Jarvis nima javob berdi, nima kelishildi, "
+                {"role": "system", "content": "Sen egasiga hisobot beradigan yordamchisan. Suhbatni " + __import__("jarvis.business", fromlist=["x"]).reply_lang() + " tilida "
+                 "3-5 qisqa qatorda yoz: kim yozdi, nima so'radi, AI sotuvchi nima javob berdi, nima kelishildi, "
                  "egasi nima qilishi kerak (agar kerak bo'lsa). Faqat suhbatdagi faktlar."},
                 {"role": "user", "content": convo}], None, temperature=0.2, purpose="seller")
             text = (res.text or "").strip()

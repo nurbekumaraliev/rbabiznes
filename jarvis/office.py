@@ -336,7 +336,7 @@ def _team_prompt(team: str, lead: str) -> str:
         "Murakkab yoki mutaxassis fikri kerak bo'lgan savolni ask_member bilan tegishli xodimga ber — u o'z sohasi "
         "bo'yicha professional javob qaytaradi. Topshiriqni vositalar bilan oxirigacha bajar, natijani tekshir. "
         "Savol bera olmaysan — ma'lumot yetmasa, oqilona taxmin qil va hisobotda ayt. Raqam va faktlarni o'ylab topma.\n"
-        "Oxirida Direktorga QISQA hisobot yoz (o'zbekcha, lotin): nima qilindi, natija (fayl yo'llari, havolalar, "
+        "Oxirida Direktorga QISQA hisobot yoz (til: " + __import__("jarvis.business", fromlist=["x"]).reply_lang() + "): nima qilindi, natija (fayl yo'llari, havolalar, "
         "raqamlar), nima qolgan. Uzun matnni faylga yoz va faqat yo'lini ayt."
     )
 
@@ -360,7 +360,7 @@ async def _ask_member(member: str, question: str) -> str:
         return "Bunday xodim yo'q."
     system = (persona(member, 3000) + f"\n\n---\nSEN — {a.name}, {a.role}, RBA Biznes ofisidagi «{TEAM_TITLES[a.team]}» "
               "xodimisan va o'z sohangning professionalisan. Rahbaring savoliga professional, amaliy, tayyor javob ber "
-              "(o'zbekcha). Fakt va raqamlarni o'ylab topma; taxmin bo'lsa — ayt.")
+              "(til: " + __import__("jarvis.business", fromlist=["x"]).reply_lang() + "). Fakt va raqamlarni o'ylab topma; taxmin bo'lsa — ayt.")
     async with work(member, question):
         try:
             res = await asyncio.wait_for(router.chat([{"role": "system", "content": system},

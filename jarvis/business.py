@@ -161,6 +161,32 @@ def _clean(value: Any) -> Any:
     return value
 
 
+def _as_bool(v: Any) -> bool:
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "ha", "yes", "on", "да")
+    return bool(v)
+
+
+def _typed(default: Any, value: Any) -> Any:
+    """Qiymatni standart qiymat turiga keltiradi (AI yoki oyna matn yuborsa ham son/ha-yo'q to'g'ri saqlansin)."""
+    if isinstance(default, bool):
+        return _as_bool(value)
+    if isinstance(default, (int, float)):
+        try:
+            num = float(str(value).replace(" ", "").replace(",", ".") or 0)
+        except (TypeError, ValueError):
+            return default
+        num = max(0.0, num)
+        return int(num) if num == int(num) else num
+    if isinstance(default, list):
+        if isinstance(value, str):
+            value = [x.strip() for x in value.split(",") if x.strip()]
+        return value if isinstance(value, list) else default
+    if isinstance(default, str):
+        return "" if value is None else str(value)
+    return value
+
+
 def save(values: dict[str, Any]) -> dict[str, Any]:
     """Profilni yangilaydi (faqat ma'lum maydonlar). Diskka yozadi."""
     global _cache
@@ -170,14 +196,16 @@ def save(values: dict[str, Any]) -> dict[str, Any]:
             if key not in DEFAULT or key in ("updated",):
                 continue
             value = _clean(value)
-            if isinstance(DEFAULT[key], dict) and isinstance(value, dict):
+            if isinstance(DEFAULT[key], dict):
+                if not isinstance(value, dict):
+                    continue
+                if DEFAULT[key]:   # ma'lum tuzilmali bo'lim (ads, content, sales, finance, links): turi bo'yicha
+                    value = {k: _typed(DEFAULT[key][k], v) for k, v in value.items() if k in DEFAULT[key]}
                 data[key] = _merge(data.get(key) or {}, value)
-            elif isinstance(DEFAULT[key], list):
+            elif key in ("products", "faq"):
                 data[key] = value if isinstance(value, list) else data.get(key, [])
-            elif isinstance(DEFAULT[key], bool):
-                data[key] = bool(value)
             else:
-                data[key] = value
+                data[key] = _typed(DEFAULT[key], value)
         data["products"] = [p for p in (_product(x) for x in data.get("products") or []) if p]
         data["faq"] = [f for f in (_faq(x) for x in data.get("faq") or []) if f]
         if data.get("language") not in ("uz", "ru"):
@@ -208,6 +236,11 @@ def _faq(x: Any) -> dict[str, str] | None:
 
 def lang() -> str:
     return load().get("language") or "uz"
+
+
+def reply_lang() -> str:
+    """Egasi bilan muloqot tili — promptlar uchun so'z bilan."""
+    return "ruscha (русский)" if lang() == "ru" else "o'zbekcha (lotin)"
 
 
 def sector_title(p: dict[str, Any] | None = None) -> str:
