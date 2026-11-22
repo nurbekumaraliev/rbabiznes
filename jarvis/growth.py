@@ -120,7 +120,8 @@ async def make_plan(days: int = 7, count: int = 0) -> list[dict[str, Any]]:
     per_week = int((p.get("content") or {}).get("posts_per_week") or 3)
     count = count or max(1, round(per_week * days / 7))
     lang = "ruscha" if p.get("language") == "ru" else "o'zbekcha (lotin)"
-    pillars = ", ".join((p.get("ai") or {}).get("content_pillars") or [])
+    pillars = ", ".join(str(x) for x in ((p.get("ai") or {}).get("content_pillars") or [])
+                        if isinstance(x, (str, int, float)))
     res = await router.chat([{"role": "user", "content": _PLAN.format(
         days=days, count=count, lang=lang,
         biz=business.summary(3000) + ("\nKontent yo'nalishlari: " + pillars if pillars else "") + "\n\n"
@@ -174,9 +175,12 @@ async def publish(pid: str, platforms: list[str] | None = None) -> dict[str, Any
         raise ValueError("Post topilmadi")
     if not it.get("media") or not Path(it["media"]).exists():
         raise ValueError("Post hali yasalmagan (media yo'q)")
+    if it.get("status") not in ("ready", "error"):
+        raise ValueError("Bu post allaqachon joylangan yoki hozir joylanmoqda.")
+    update(pid, status="publishing")   # ikki marta bosilsa ham bir marta joylanadi
     targets = [p for p in (platforms or it.get("platforms") or connected_platforms()) if p in connected_platforms()]
     if not targets:
-        return update(pid, status="error", result="Hech bir tarmoq ulanmagan (Integratsiyalar).") or it
+        return update(pid, status="ready", result="Hech bir tarmoq ulanmagan (Integratsiyalar).") or it
     results, ok = [], 0
     for plat in targets:
         try:
@@ -185,7 +189,7 @@ async def publish(pid: str, platforms: list[str] | None = None) -> dict[str, Any
             ok += 1
         except Exception as exc:  # noqa: BLE001
             results.append(f"{plat}: xato — {exc}")
-    return update(pid, status="published" if ok else "error", result="\n".join(results)[:1500],
+    return update(pid, status="published" if ok else "ready", result="\n".join(results)[:1500],
                   published=datetime.now().strftime("%Y-%m-%d %H:%M")) or it
 
 
@@ -236,8 +240,14 @@ async def ads_guard() -> str:
     if not cap or not meta_ads.connected():
         return "o'tkazildi"
     today = await meta_ads.spend_today()
-    if today["currency"] == (ads.get("currency") or "USD") and today["spend"] > cap * 1.15:
+    if today["currency"] != (ads.get("currency") or "USD"):
+        log.warning("Reklama qo'riqchisi: kabinet valyutasi (%s) profildagi (%s) bilan mos emas — chegarani solishtirib "
+                    "bo'lmaydi", today["currency"], ads.get("currency"))
+        return "valyuta mos emas"
+    if today["spend"] > cap * 1.15:
         paused = await meta_ads.pause_all()
+        for item in meta_ads.registry():
+            meta_ads.mark(item["campaign_id"], "PAUSED")
         await tg.notify_owner(f"🛑 Reklama to'xtatildi: bugungi xarajat {today['spend']:.2f} {today['currency']} — "
                               f"kunlik byudjet {cap:.2f} dan oshdi. To'xtatilgan kampaniyalar: {paused}. "
                               "Qayta yoqish: «Marketing» bo'limi yoki menga yozing.")

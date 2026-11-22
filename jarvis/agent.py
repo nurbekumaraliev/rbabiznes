@@ -87,7 +87,7 @@ class FreeBrain:
 
     # ---------- ruxsatlar ----------
     async def _permission(self, name: str, args: dict[str, Any]) -> bool:
-        if self.auto_approve or name in self.always_allowed:
+        if (self.auto_approve or name in self.always_allowed) and name not in tools.NEVER_AUTO:
             return True
         rid = str(next(self._ids))
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
@@ -102,13 +102,14 @@ class FreeBrain:
         finally:
             self.pending.pop(rid, None)
             await self.broadcast({"type": "permission_closed", "id": rid})
-        if decision == "always":
+        if decision == "always" and name not in tools.NEVER_AUTO:
             self.always_allowed.add(name)
         return decision in ("allow", "always")
 
     async def allow(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         """Xavfli amal uchun ruxsat (asosiy Jarvis ham, jamoa agentlari ham shu orqali so'raydi)."""
-        if getattr(self, "_remote", False) and not (self.auto_approve or name in self.always_allowed):
+        if getattr(self, "_remote", False) and (name in tools.NEVER_AUTO
+                                                or not (self.auto_approve or name in self.always_allowed)):
             return False, ("Bu buyruq telefondan keldi. Bu amal xavfli bo'lishi mumkin va faqat kompyuterdagi "
                            "RBA Biznes oynasida tasdiqlanadi (yoki Avto rejim yoqilgan bo'lsa). Foydalanuvchiga shuni "
                            "ayt yoki xavfsiz yo'l bilan bajar.")

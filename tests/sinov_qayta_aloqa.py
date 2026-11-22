@@ -76,6 +76,8 @@ async def main():
         sent["instagram"].append((ext, text))
 
     s.senders.update({"telegram": tg_send, "instagram": ig_send})
+    for ch in ("telegram", "instagram", "telegram_user"):
+        settings.update(["integrations", ch], {"seller_enabled": True})
     old = (NOON - real_dt.timedelta(hours=30)).strftime("%Y-%m-%d %H:%M:%S")
     fresh = (NOON - real_dt.timedelta(hours=21)).strftime("%Y-%m-%d %H:%M:%S")
 

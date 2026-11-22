@@ -144,7 +144,11 @@ class Brain:
     async def _can_use_tool(
         self, tool_name: str, tool_input: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
-        if self.auto_approve or tool_name in self.always_allowed:
+        from . import tools as _tools
+
+        money = tool_name.split("__")[-1] in _tools.NEVER_AUTO  # pul/ommaviy amal — umumiy avto rejim o'tkazmaydi
+        if (self.auto_approve or tool_name in self.always_allowed) and not (
+                money and claude_bridge.risk(tool_name, tool_input) != "safe"):
             return PermissionResultAllow()
         if claude_bridge.risk(tool_name, tool_input) == "safe":
             return PermissionResultAllow()
@@ -166,7 +170,8 @@ class Brain:
             self.pending.pop(rid, None)
             await self.broadcast({"type": "permission_closed", "id": rid})
         if decision == "always":
-            self.always_allowed.add(tool_name)
+            if not money:
+                self.always_allowed.add(tool_name)
             return PermissionResultAllow()
         if decision == "allow":
             return PermissionResultAllow()

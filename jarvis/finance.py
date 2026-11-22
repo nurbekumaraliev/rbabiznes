@@ -84,7 +84,10 @@ def add(kind: str, amount: float, *, category: str = "", deal_id: int | None = N
         if ext_id:
             row = con.execute("SELECT id FROM ledger WHERE ext_id=?", (ext_id,)).fetchone()
             if row:
-                con.execute("UPDATE ledger SET amount=?, note=?, ts=? WHERE id=?", (amount, note, _now(), row["id"]))
+                # reklama xarajati kun davomida o'sadi: summa o'zgarsa, yozuv yana nazoratga qaytadi
+                # (aks holda ertalab kichik summa bilan tasdiqlanib, byudjetdan oshgani ko'rinmay qolardi)
+                con.execute("UPDATE ledger SET status=CASE WHEN kind='ad_spend' AND amount!=? THEN 'review' ELSE status END, "
+                            "amount=?, note=?, ts=? WHERE id=?", (amount, amount, note, _now(), row["id"]))
                 eid = row["id"]
             else:
                 eid = con.execute(
@@ -164,16 +167,23 @@ def decide(entry_id: int, approve: bool, who: str = "ega", note: str = "") -> di
     e = get(entry_id)
     if not e:
         return None
+    if e["status"] not in ("pending", "review"):
+        return e   # allaqachon hal qilingan yozuv qayta o'zgartirilmaydi
     status = "approved" if approve else "rejected"
+    today = datetime.now().strftime("%Y-%m-%d")
     with _db() as con:
-        con.execute("UPDATE ledger SET status=?, checked_by=?, checked_ts=?, note=TRIM(COALESCE(note,'') || ?) WHERE id=?",
-                    (status, who, _now(), f" | {note}" if note else "", entry_id))
+        # tushum tasdiqlangan KUNI hisobga kiradi (buyurtma ochilgan kuni emas) — kunlik hisobot to'g'ri bo'lishi uchun
+        con.execute("UPDATE ledger SET status=?, checked_by=?, checked_ts=?, note=TRIM(COALESCE(note,'') || ?), "
+                    "day=CASE WHEN ?=1 AND kind='income' THEN ? ELSE day END WHERE id=?",
+                    (status, who, _now(), f" | {note}" if note else "", 1 if approve else 0, today, entry_id))
     if e.get("deal_id") and e["kind"] == "income":
+        deal = crm.get(e["deal_id"]) or {}
         if approve:
             crm.update(e["deal_id"], who=who, stage="won", amount=e["amount"])
             crm.log_activity(e["deal_id"], "payment", f"To'lov tasdiqlandi: {e['amount']:,.0f} {e['currency']}", who)
         else:
-            crm.update(e["deal_id"], who=who, stage="order")
+            if deal.get("stage") == "payment":   # yopilgan bitimni qayta ochib yubormaymiz
+                crm.update(e["deal_id"], who=who, stage="order")
             crm.log_activity(e["deal_id"], "payment", f"To'lov rad etildi: {note or 'sabab ko`rsatilmagan'}", who)
     _emit_soon()
     return get(entry_id)

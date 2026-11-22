@@ -81,6 +81,18 @@ async def set_status(campaign_id: str, active: bool) -> str:
     return "ENABLE" if active else "DISABLE"
 
 
+async def enable(item: dict[str, Any]) -> None:
+    """Biz yaratgan kampaniyani to'liq yoqadi: kampaniya, reklama guruhi va e'lonlar."""
+    adv = _adv()
+    await set_status(item["campaign_id"], True)
+    if item.get("adgroup_id"):
+        await _call("POST", "/adgroup/status/update/", body={"advertiser_id": adv, "adgroup_ids": [str(item["adgroup_id"])],
+                                                             "operation_status": "ENABLE"})
+    if item.get("ad_ids"):
+        await _call("POST", "/ad/status/update/", body={"advertiser_id": adv, "ad_ids": [str(x) for x in item["ad_ids"]],
+                                                        "operation_status": "ENABLE"})
+
+
 async def pause_all() -> int:
     n = 0
     for c in await campaigns():

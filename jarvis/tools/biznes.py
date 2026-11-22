@@ -9,21 +9,32 @@ from . import P, ToolError, params, tool
 
 
 # ---------------- Biznes profili ----------------
+SENSITIVE = ("ads", "content", "finance", "sales")   # pul va avtomatika qoidalari
+
+
+def _profile_risk(args: dict[str, Any]) -> str:
+    fields = args.get("fields")
+    if args.get("action") == "update" and isinstance(fields, dict) and any(k in fields for k in SENSITIVE):
+        return "ask"   # byudjet, «o'zi yoqsin», «o'zi joylasin», to'lov tasdig'i — agent o'zi o'zgartira olmaydi
+    return "safe"
+
+
 @tool(
     "business_profile", "Biznes profili",
     "Read or update the business profile that the whole system is configured from (name, sector, products and "
     "prices, address, hours, delivery, payment, FAQ, goals, ad budget, channels). action=get returns the profile "
     "summary and what is still missing; action=update saves `fields` (JSON object with any of: name, sector, about, "
     "city, address, hours, phone, owner_name, products[{name,price,desc}], price_text, delivery, payment, guarantee, "
-    "discounts, audience, advantages, goals, tone, channels[], links{}, currency, daily_inquiries, faq[{q,a}], "
-    "ads{daily_budget,currency,auto_launch}, content{posts_per_week,auto_publish}) and re-applies it: the knowledge "
+    "discounts, audience, advantages, goals, tone, channels[], links{}, currency, daily_inquiries, faq[{q,a}]) and "
+    "re-applies it; money/automation rules (ads{daily_budget,auto_launch}, content{auto_publish}, finance{}, sales{}) "
+    "can also be set here but ALWAYS need the owner's explicit approval. After saving, the knowledge "
     "base, the AI seller and the agent roster are rebuilt. action=import reads raw text (a price list, a website "
     "text) in `text` and fills empty fields from it. When the owner tells you a new fact about the business "
     "(a price changed, new product, new address) — save it here immediately. Never invent facts.",
     params(["action"], action=P("string", enum=["get", "update", "import", "kb"]),
            fields=P("object", "Fields to update (for action=update)"),
            text=P("string", "Raw text to extract business facts from (for action=import)")),
-    timeout=180,
+    timeout=180, risk_fn=_profile_risk,
 )
 async def business_profile(action: str, fields: dict[str, Any] | None = None, text: str = "", ctx=None) -> str:
     if action == "get":

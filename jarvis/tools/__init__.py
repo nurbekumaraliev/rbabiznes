@@ -70,6 +70,11 @@ class Tool:
 
 
 REGISTRY: dict[str, Tool] = {}
+# Pul sarflaydigan, to'lovni tasdiqlaydigan yoki ommaga chiqadigan vositalar. Ularning o'z alohida sozlamasi bor
+# (biznes profili: reklamani o'zi yoqsin / avtomatik joylash). Umumiy «Avto rejim» va «doim ruxsat» ularni chetlab
+# o'tmaydi — har safar egasidan so'raladi.
+NEVER_AUTO = frozenset({"finance_entry", "ads_create", "ads_control", "business_profile", "social_publish",
+                        "instagram_publish", "crm_deal"})
 
 
 def P(type_: str, description: str = "", **extra: Any) -> dict[str, Any]:

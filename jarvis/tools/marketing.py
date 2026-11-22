@@ -279,10 +279,61 @@ def _cap() -> tuple[float, str]:
     return float(ads.get("daily_budget") or 0), str(ads.get("currency") or "USD")
 
 
-def _active_budget() -> float:
+def _active_budget(exclude: str = "") -> float:
+    """Hozir faol (Meta va TikTok) kampaniyalarning kunlik byudjetlari yig'indisi — ro'yxat bo'yicha."""
     from ..integrations import meta_ads
 
-    return sum(float(x.get("daily_budget") or 0) for x in meta_ads.registry() if x.get("status") == "ACTIVE")
+    return sum(float(x.get("daily_budget") or 0) for x in meta_ads.registry()
+               if x.get("status") == "ACTIVE" and x.get("campaign_id") != exclude)
+
+
+def campaign(campaign_id: str) -> dict[str, Any] | None:
+    from ..integrations import meta_ads
+
+    return next((x for x in meta_ads.registry() if x.get("campaign_id") == str(campaign_id)), None)
+
+
+def check_cap(budget: float, item_currency: str, exclude: str = "", with_active: bool = True) -> None:
+    """Chegaradan oshsa — ToolError. Valyuta mos kelmasa ham rad etiladi (solishtirib bo'lmaydi).
+    with_active=False — to'xtatilgan holda yaratish: faqat shu kampaniyaning o'zi chegaradan oshmasligi tekshiriladi."""
+    cap, cur = _cap()
+    if cap <= 0:
+        raise ToolError("Kunlik reklama byudjeti belgilanmagan (Biznes → Avtomatika va pul). Usiz reklama yoqilmaydi.")
+    if (item_currency or "").upper() != cur.upper():
+        raise ToolError(f"Reklama kabineti valyutasi {item_currency}, profil chegarasi esa {cur} da. Biznes profilida "
+                        f"reklama valyutasini {item_currency} ga o'zgartiring.")
+    active = _active_budget(exclude) if with_active else 0.0
+    if budget <= 0 or budget + active > cap + 1e-9:
+        raise ToolError(f"Kunlik chegara yetmaydi: bu kampaniya {budget:g} + faol {active:g} > chegara {cap:g} {cur}.")
+
+
+async def resume_campaign(campaign_id: str) -> str:
+    """Kampaniyani yoqadi — faqat RBA Biznes yaratgan (ro'yxatdagi) kampaniyani va faqat chegara ichida."""
+    from ..integrations import meta_ads, tiktok_api
+
+    item = campaign(campaign_id)
+    if not item:
+        raise ToolError("Bu kampaniya RBA Biznes yaratganlar ro'yxatida yo'q — byudjeti noma'lum, shuning uchun bu yerdan "
+                        "yoqilmaydi. Uni reklama kabinetining o'zida boshqaring.")
+    check_cap(float(item.get("daily_budget") or 0), str(item.get("currency") or ""), exclude=str(campaign_id))
+    if item.get("platform") == "tiktok":
+        await tiktok_api.enable(item)
+    else:
+        await meta_ads.set_status(campaign_id, True)
+    meta_ads.mark(campaign_id, "ACTIVE")
+    return "Kampaniya yoqildi."
+
+
+async def pause_campaign(campaign_id: str) -> str:
+    from ..integrations import meta_ads, tiktok_api
+
+    item = campaign(campaign_id)
+    if item and item.get("platform") == "tiktok":
+        await tiktok_api.set_status(campaign_id, False)
+    else:
+        await meta_ads.set_status(campaign_id, False)
+    meta_ads.mark(campaign_id, "PAUSED")
+    return "Kampaniya to'xtatildi."
 
 
 @tool(
@@ -358,12 +409,15 @@ async def ads_create(name: str, media: str, text: str, daily_budget: float, plat
     if platform == "tiktok":
         if not tiktok_api.ads_connected():
             raise ToolError("TikTok reklama kabineti ulanmagan.")
-        if daily_budget > cap:
-            raise ToolError(f"Byudjet chegaradan oshadi: {daily_budget:g} > {cap:g} {cur}.")
         try:
+            tt_cur = await tiktok_api.currency()
+            check_cap(daily_budget, tt_cur, with_active=activate)   # valyuta + chegara (Meta bilan umumiy)
             item = await tiktok_api.create(name, path, text, daily_budget, link, business.get("name", default=""))
+            item.update(currency=tt_cur, status="PAUSED")
+            meta_ads._remember(item)
             if activate:
-                await tiktok_api.set_status(item["campaign_id"], True)
+                await tiktok_api.enable(item)
+                meta_ads.mark(item["campaign_id"], "ACTIVE")
         except tiktok_api.TikTokAdsError as exc:
             raise ToolError(str(exc)) from exc
         return (f"TikTok kampaniya yaratildi: id {item['campaign_id']}, kuniga {daily_budget:g}. "
@@ -372,11 +426,7 @@ async def ads_create(name: str, media: str, text: str, daily_budget: float, plat
         raise ToolError("Meta reklama to'liq ulanmagan: token, reklama kabineti ID va Facebook sahifa ID kerak.")
     try:
         acc_cur = (await meta_ads.account()).get("currency") or "USD"
-        if acc_cur != cur:
-            raise ToolError(f"Reklama kabineti valyutasi {acc_cur}, profil chegarasi esa {cur} da. Biznes profilida "
-                            f"reklama valyutasini {acc_cur} ga o'zgartiring.")
-        if daily_budget + (_active_budget() if activate else 0) > cap + 1e-9:
-            raise ToolError(f"Byudjet chegaradan oshadi: {daily_budget:g} + faol {_active_budget():g} > {cap:g} {cur}.")
+        check_cap(daily_budget, acc_cur, with_active=activate)   # valyuta + chegara (yoqilsa — faollar bilan birga)
         item = await meta_ads.create(
             name, path, text, daily_budget, goal=goal, link=link, headline=headline, welcome=welcome,
             countries=ads.get("countries") or ["UZ"], age_min=int(ads.get("age_min") or 18),
@@ -420,29 +470,23 @@ async def ads_control(action: str, campaign_id: str = "", platform: str = "meta"
             return f"Hamma reklama to'xtatildi ({n} ta kampaniya)."
         if not campaign_id:
             raise ToolError("campaign_id kerak (ads_status dan oling).")
-        if platform == "tiktok":
-            if action == "budget":
-                raise ToolError("TikTok byudjetini hozircha kabinetning o'zidan o'zgartiring.")
-            await tiktok_api.set_status(campaign_id, action == "resume")
-            return "TikTok kampaniya " + ("yoqildi." if action == "resume" else "to'xtatildi.")
-        item = next((x for x in meta_ads.registry() if x.get("campaign_id") == str(campaign_id)), None)
+        item = campaign(campaign_id)
         if action == "pause":
-            await meta_ads.set_status(campaign_id, False)
-            meta_ads.mark(campaign_id, "PAUSED")
-            return "Kampaniya to'xtatildi."
+            if platform == "tiktok" and not item:   # ro'yxatda yo'q TikTok kampaniyasini ham to'xtatish mumkin
+                await tiktok_api.set_status(campaign_id, False)
+                return "TikTok kampaniya to'xtatildi."
+            return await pause_campaign(campaign_id)
         if action == "resume":
-            mine = float((item or {}).get("daily_budget") or 0)
-            if cap <= 0 or mine + _active_budget() > cap + 1e-9:
-                raise ToolError(f"Yoqib bo'lmaydi: kunlik chegara {cap:g} {cur}, faol {_active_budget():g}, bu kampaniya {mine:g}.")
-            await meta_ads.set_status(campaign_id, True)
-            meta_ads.mark(campaign_id, "ACTIVE")
-            return "Kampaniya yoqildi."
+            return await resume_campaign(campaign_id)
         if action == "budget":
+            if not item or item.get("platform") == "tiktok":
+                raise ToolError("Byudjetni bu yerdan faqat RBA Biznes yaratgan Meta kampaniyasida o'zgartirish mumkin.")
             if daily_budget <= 0:
                 raise ToolError("daily_budget kerak.")
-            others = _active_budget() - (float(item["daily_budget"]) if item and item.get("status") == "ACTIVE" else 0)
-            if daily_budget + others > cap + 1e-9:
-                raise ToolError(f"Chegaradan oshadi: {daily_budget:g} + boshqalar {others:g} > {cap:g} {cur}.")
+            if item.get("status") == "ACTIVE":
+                check_cap(float(daily_budget), str(item.get("currency") or ""), exclude=str(campaign_id))
+            elif float(daily_budget) > cap + 1e-9:
+                raise ToolError(f"Chegaradan oshadi: {daily_budget:g} > {cap:g} {cur}.")
             await meta_ads.set_budget(campaign_id, daily_budget)
             meta_ads.mark(campaign_id, None, daily_budget=daily_budget)
             return f"Kunlik byudjet {daily_budget:g} {cur} ga o'zgartirildi."

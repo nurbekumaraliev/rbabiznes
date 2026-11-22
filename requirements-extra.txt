@@ -1,5 +1,5 @@
 # Qo'shimcha imkoniyatlar (ovoz, video, nutqni matnga o'girish, hujjatlar, YouTube tahlili).
-# install.bat ularni o'rnatishga urinadi; birortasi o'rnatilmasa ham Jarvis ishlayveradi.
+# install.bat ularni o'rnatishga urinadi; birortasi o'rnatilmasa ham dastur ishlayveradi.
 faster-whisper==1.2.1
 kokoro-onnx==0.6.1
 markitdown==0.1.9

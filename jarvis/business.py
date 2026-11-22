@@ -153,7 +153,7 @@ def get(*path: str, default: Any = None) -> Any:
 
 def _clean(value: Any) -> Any:
     if isinstance(value, str):
-        return value.strip()[:20000]
+        return value.strip()[:40000]
     if isinstance(value, list):
         return [_clean(v) for v in value][:500]
     if isinstance(value, dict):
@@ -493,9 +493,18 @@ async def enrich() -> dict[str, Any]:
         return {}
     data = _parse_json(res.text or "")
     if isinstance(data, dict) and data:
-        save({"ai": {k: data[k] for k in ("content_pillars", "hooks", "objections", "ad_angles", "ideal_customer")
-                     if k in data}})
-        return data
+        clean: dict[str, Any] = {}
+        for k in ("content_pillars", "hooks", "ad_angles"):
+            if isinstance(data.get(k), list):
+                clean[k] = [str(x)[:300] for x in data[k] if isinstance(x, (str, int, float))][:12]
+        if isinstance(data.get("objections"), list):
+            clean["objections"] = [{"objection": str(o.get("objection") or "")[:300], "answer": str(o.get("answer") or "")[:600]}
+                                   for o in data["objections"] if isinstance(o, dict) and o.get("objection")][:10]
+        if isinstance(data.get("ideal_customer"), str):
+            clean["ideal_customer"] = data["ideal_customer"][:600]
+        if clean:
+            save({"ai": clean})
+        return clean
     return {}
 
 

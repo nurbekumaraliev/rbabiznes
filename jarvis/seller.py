@@ -140,6 +140,17 @@ def _lead_risk(_: dict[str, Any]) -> str:
     return "safe"
 
 
+def _money(value: Any) -> float | None:
+    """AI summani matn qilib yuborsa ham («150 000», "150000") songa aylantiradi; noaniq bo'lsa — None."""
+    if value is None or value == "":
+        return None
+    try:
+        num = float(str(value).replace(" ", "").replace("\u00a0", "").replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return num if 0 < num < 1e13 else None
+
+
 @tool(
     "create_lead", "Buyurtma (lid) yaratish",
     "Register an order/lead when the customer agreed to buy or asked to be contacted and gave a phone number. "
@@ -155,6 +166,7 @@ async def create_lead(name: str, phone: str, products: str, amount: float | None
                       comment: str = "", ctx=None) -> str:
     customer = (ctx.extra if ctx else {}).get("customer") or {}
     channel = customer.get("channel", "test")
+    amount = _money(amount)
     digits = "".join(ch for ch in phone if ch.isdigit())
     if len(digits) < 7:
         raise ToolError("Telefon raqami to'liq emas. Mijozdan to'g'ri raqamni so'rang.")
@@ -245,6 +257,9 @@ async def payment_reported(amount: float, method: str = "", note: str = "", ctx=
     customer = (ctx.extra if ctx else {}).get("customer") or {}
     if not customer.get("id"):
         raise ToolError("Mijoz aniqlanmadi.")
+    amount = _money(amount)
+    if not amount:
+        raise ToolError("To'lov summasi aniq emas. Mijozdan qancha to'laganini so'rang.")
     deal = crm.ensure_deal(customer)
     crm.advance(customer["id"], "payment")
     entry = finance.add("income", amount, category="Sotuv", deal_id=deal["id"], customer_id=customer["id"],
@@ -309,8 +324,9 @@ def seller_prompt(kb: str, customer: dict[str, Any]) -> str:
         acts = [a["text"] for a in crm.activities(deal["id"], 12) if a["kind"] == "note"]
         if acts:
             notes = "\nMijoz haqida eslatmalar: " + " | ".join(reversed(acts))[:600]
-    objections = "\n".join(f"- «{o.get('objection')}» → {o.get('answer')}" for o in (p.get("ai") or {}).get("objections", [])[:8]
-                           if isinstance(o, dict))
+    raw_obj = (p.get("ai") or {}).get("objections")
+    objections = "\n".join(f"- «{o.get('objection')}» → {o.get('answer')}"
+                           for o in (raw_obj if isinstance(raw_obj, list) else [])[:8] if isinstance(o, dict))
     tone = p.get("tone") or "samimiy"
     return f"""Sen — "{biz}" ning onlayn sotuv menejerisan (AI yordamchi). Mijozlar bilan
 {CHANNEL_TITLES.get(customer.get('channel'), 'messenjer')} orqali yozishasan. Muloqot ohangi: {tone}.
@@ -547,11 +563,17 @@ class Seller:
                     break
                 handed_off = False
                 for call in result.tool_calls:
-                    try:
-                        args = call.parsed_args()
-                        text, _err = await tools.run_tool(call.name, args, ctx)
-                    except json.JSONDecodeError:
-                        text = "Xato: parametrlar noto'g'ri JSON."
+                    spec = tools.REGISTRY.get(call.name)
+                    if spec is None or "seller" not in spec.groups:
+                        # mijoz AI'ni aldab boshqa vositani chaqirtirmoqchi bo'lsa ham — bajarilmaydi
+                        log.warning("Sotuvchi ruxsat etilmagan vositani so'radi: %s", call.name)
+                        text = "Bu amal sotuvchiga ruxsat etilmagan."
+                    else:
+                        try:
+                            args = call.parsed_args()
+                            text, _err = await tools.run_tool(call.name, args, ctx)
+                        except json.JSONDecodeError:
+                            text = "Xato: parametrlar noto'g'ri JSON."
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": text})
                     handed_off = handed_off or call.name == "handoff_to_human"
                     await self._emit({"type": "seller_event", "customer_id": cid,

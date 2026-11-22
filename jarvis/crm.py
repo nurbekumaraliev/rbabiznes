@@ -178,7 +178,7 @@ def advance(customer_id: int, stage: str, who: str = "sotuvchi", **fields: Any) 
 
 
 def board(stage: str = "", limit: int = 200) -> list[dict[str, Any]]:
-    q = """SELECT d.*, c.channel, c.username, COALESCE(NULLIF(d.name,''), c.name) AS who, c.unread,
+    q = """SELECT d.*, c.channel, c.username, c.mode, COALESCE(NULLIF(d.name,''), c.name) AS who, c.unread,
                   (SELECT text FROM messages m WHERE m.customer_id=d.customer_id ORDER BY id DESC LIMIT 1) AS last_text,
                   (SELECT role FROM messages m WHERE m.customer_id=d.customer_id ORDER BY id DESC LIMIT 1) AS last_role,
                   (SELECT ts FROM messages m WHERE m.customer_id=d.customer_id ORDER BY id DESC LIMIT 1) AS last_ts
@@ -226,8 +226,10 @@ def followup_due() -> list[dict[str, Any]]:
     cfg = business.get("sales") or {}
     if not cfg.get("followups", True):
         return []
+    from .seller import seller
+
     hours = float(cfg.get("followup_hours") or 20)
-    mx = int(cfg.get("max_followups") or 2)
+    mx = _max_followups()
     now = datetime.now()
     out = []
     for d in board():
@@ -235,6 +237,10 @@ def followup_due() -> list[dict[str, Any]]:
             continue
         ch = d.get("channel") or ""
         if ch in NO_AUTO_FOLLOWUP or d.get("last_role") != "bot" or not d.get("last_ts"):
+            continue
+        # operatorga o'tgan, egasi o'zi yozayotgan, o'chirilgan yoki ulanmagan kanal — yozilmaydi
+        if (d.get("mode") == "human" or seller.paused(d["customer_id"]) or not seller.enabled(ch)
+                or ch not in seller.senders):
             continue
         try:
             last = datetime.strptime(d["last_ts"], "%Y-%m-%d %H:%M:%S")
@@ -251,6 +257,14 @@ def followup_due() -> list[dict[str, Any]]:
     return out
 
 
+def _max_followups() -> int:
+    v = (business.get("sales") or {}).get("max_followups")
+    try:
+        return max(0, int(v)) if v is not None and v != "" else 2
+    except (TypeError, ValueError):
+        return 2
+
+
 def _hours_since_customer(cid: int) -> float:
     with _db() as con:
         row = con.execute("SELECT ts FROM messages WHERE customer_id=? AND role='customer' ORDER BY id DESC LIMIT 1",
@@ -265,7 +279,7 @@ def _hours_since_customer(cid: int) -> float:
 
 def stale_to_lost() -> int:
     """Hamma qayta aloqadan keyin ham 5 kun jim qolgan bitimlar — «yo'qotildi» (sabab: javob bermadi)."""
-    mx = int((business.get("sales") or {}).get("max_followups") or 2)
+    mx = _max_followups()
     n = 0
     for d in board():
         if d["stage"] not in ("new", "talk", "offer") or not d.get("last_ts"):
@@ -292,7 +306,7 @@ async def run_followups(limit: int = 5) -> list[str]:
     for d in followup_due()[:limit]:
         customer = get_customer(d["customer_id"])
         send = seller.senders.get(customer["channel"]) if customer else None
-        if not customer or not send or customer.get("mode") == "human" or seller.paused(customer["id"]):
+        if not customer or not send:
             continue
         convo = "\n".join(f"{'Mijoz' if m['role'] == 'customer' else 'Sotuvchi'}: {m['text'][:300]}"
                           for m in history(customer["id"], 12))
@@ -303,7 +317,10 @@ async def run_followups(limit: int = 5) -> list[str]:
             try:
                 await send(customer["ext_id"], text)
             except Exception as exc:  # noqa: BLE001
+                # mijoz botni bloklagan yoki kanal uzilgan: urinish hisobga olinadi — cheksiz qayta urinmaymiz
                 log.warning("Follow-up yuborilmadi: %s", exc)
+                update(d["id"], who="outbound", followups=int(d.get("followups") or 0) + 1)
+                log_activity(d["id"], "followup", f"Qayta xabar yuborilmadi: {exc}"[:300], "outbound")
                 continue
         msg = add_message(customer["id"], "bot", text)
         update(d["id"], who="outbound", followups=int(d.get("followups") or 0) + 1)

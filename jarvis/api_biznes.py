@@ -116,7 +116,9 @@ async def business_import(req: BizImport) -> dict[str, Any]:
         if not re.match(r"^https?://", url):
             url = "https://" + url
         got, err = await tools.run_tool("fetch_url", {"url": url}, tools.ToolContext())
-        if err or len(got) < 80:
+        if err:
+            got = ""   # xato matni bilim bazasiga tushib qolmasin
+        if len(got) < 80:
             got2, err2 = await tools.run_tool("browse_page", {"url": url}, tools.ToolContext())
             got = got2 if not err2 and len(got2) > len(got) else got
         if len(got) < 80:
@@ -321,18 +323,13 @@ async def marketing_action(action: str, req: MkAction) -> dict[str, Any]:
             growth.update(req.id, status="skipped", result="egasi bekor qildi")
             return {"ok": True, "message": "Bekor qilindi."}
         if action == "ad_pause":
-            await meta_ads.set_status(req.campaign_id, False)
-            meta_ads.mark(req.campaign_id, "PAUSED")
-            return {"ok": True, "message": "Kampaniya to'xtatildi."}
+            from .tools.marketing import pause_campaign
+
+            return {"ok": True, "message": await pause_campaign(req.campaign_id)}
         if action == "ad_resume":   # egasi o'zi bosdi — bu uning roziligi; baribir kunlik chegaradan oshmaydi
-            cap = float((business.get("ads") or {}).get("daily_budget") or 0)
-            item = next((x for x in meta_ads.registry() if x.get("campaign_id") == req.campaign_id), None)
-            active = sum(float(x.get("daily_budget") or 0) for x in meta_ads.registry() if x.get("status") == "ACTIVE")
-            if not item or cap <= 0 or float(item.get("daily_budget") or 0) + active > cap + 1e-9:
-                return {"ok": False, "message": f"Kunlik byudjet chegarasi ({cap:g}) yetmaydi yoki kampaniya topilmadi."}
-            await meta_ads.set_status(req.campaign_id, True)
-            meta_ads.mark(req.campaign_id, "ACTIVE")
-            return {"ok": True, "message": "Kampaniya yoqildi."}
+            from .tools.marketing import resume_campaign
+
+            return {"ok": True, "message": await resume_campaign(req.campaign_id)}
         if action == "ad_pause_all":
             n = await meta_ads.pause_all()
             for x in meta_ads.registry():
@@ -345,22 +342,47 @@ async def marketing_action(action: str, req: MkAction) -> dict[str, Any]:
 
 # ---------------- Sayt chati (vidjet) — ochiq, token bilan ----------------
 _hits: dict[str, list[float]] = {}
+_sends: list[float] = []          # hamma tashrif buyuruvchilar bo'yicha yuborilgan xabarlar (umumiy chegara)
+SEND_PER_VISITOR = 8              # bitta tashrif buyuruvchi: daqiqasiga
+SEND_GLOBAL = 60                  # hamma birga: daqiqasiga (AI limitini va egasining Telegramini himoya qiladi)
 
 
-def _widget_ok(token: str, request: Request) -> None:
+def _client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "?"
+    # «forwarded» sarlavhalariga faqat so'rov shu kompyuterdagi tunneldan kelganda ishonamiz —
+    # aks holda har kim soxta manzil yozib, chegarani chetlab o'tardi
+    if peer in ("127.0.0.1", "::1", "localhost"):
+        fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if fwd:
+            return fwd[:60]
+    return peer
+
+
+def _limit(key: str, per_minute: int) -> None:
+    now = time.time()
+    hits = [t for t in _hits.get(key, []) if now - t < 60]
+    if len(hits) >= per_minute:
+        raise HTTPException(429, "Juda ko'p so'rov")
+    hits.append(now)
+    _hits[key] = hits
+    if len(_hits) > 5000:   # faqat eskirganlarini tozalaymiz (hammasini emas)
+        for k in [k for k, v in _hits.items() if not v or now - v[-1] > 60]:
+            _hits.pop(k, None)
+
+
+def _widget_ok(token: str, request: Request, sending: bool = False) -> None:
     w = settings.get("integrations", "widget") or {}
     if not w.get("enabled") or not token or token != w.get("token"):
         raise HTTPException(403, "Vidjet o'chirilgan")
-    ip = (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-          or (request.client.host if request.client else "?"))
-    now = time.time()
-    hits = [t for t in _hits.get(ip, []) if now - t < 60]
-    if len(hits) >= 40:
-        raise HTTPException(429, "Juda ko'p so'rov")
-    hits.append(now)
-    _hits[ip] = hits
-    if len(_hits) > 5000:
-        _hits.clear()
+    ip = _client_ip(request)
+    _limit("ip:" + ip, 60)
+    if sending:
+        _limit("send:" + ip, SEND_PER_VISITOR * 2)
+        now = time.time()
+        _sends[:] = [t for t in _sends if now - t < 60]
+        if len(_sends) >= SEND_GLOBAL:
+            raise HTTPException(429, "Hozir so'rovlar juda ko'p — bir daqiqadan keyin qayta urinib ko'ring")
+        _sends.append(now)
 
 
 def _vid(vid: str) -> str:
@@ -378,20 +400,27 @@ class WidgetMsg(BaseModel):
 
 @router.post("/api/widget/send")
 async def widget_send(req: WidgetMsg, request: Request) -> dict[str, Any]:
-    _widget_ok(req.token, request)
+    _widget_ok(req.token, request, sending=True)
     text = req.text.strip()[:1500]
     if not text:
         raise HTTPException(400, "Bo'sh xabar")
-    await seller.incoming("web", _vid(req.vid), text, name=req.name.strip()[:60])
+    vid = _vid(req.vid)
+    _limit("vid:" + vid, SEND_PER_VISITOR)
+    await seller.incoming("web", vid, text, name=req.name.strip()[:60])
     return {"ok": True}
 
 
 @router.get("/api/widget/poll")
 async def widget_poll(token: str, vid: str, request: Request, after: int = 0) -> dict[str, Any]:
     _widget_ok(token, request)
-    c = upsert_customer("web", _vid(vid))
+    from .seller import _db
+
+    with _db() as con:   # faqat o'qiymiz: hali yozmagan tashrif buyuruvchi uchun bazada yozuv ochilmaydi
+        row = con.execute("SELECT id FROM customers WHERE channel='web' AND ext_id=?", (_vid(vid),)).fetchone()
+    if not row:
+        return {"messages": []}
     msgs = [{"id": m["id"], "role": "you" if m["role"] == "customer" else "us", "text": m["text"]}
-            for m in history(c["id"], 60) if m["id"] > after]
+            for m in history(row["id"], 60) if m["id"] > after]
     return {"messages": msgs}
 
 

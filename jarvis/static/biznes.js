@@ -93,10 +93,11 @@
         tr("Mijozlar va maqsad", "Клиенты и цель"), tr("Kanallar", "Каналы"), tr("Avtomatika va pul", "Автоматика и деньги"),
         tr("Ishga tushirish", "Запуск")];
     },
-    async load() {
+    async load(force) {
       try {
         this.st = await api("/api/business");
-        this.p = JSON.parse(JSON.stringify(this.st.profile));
+        // boshqa bo'limga o'tib qaytganda yoki til almashganda yozilgan, lekin saqlanmagan ma'lumot yo'qolmasin
+        if (force || !this.p) this.p = JSON.parse(JSON.stringify(this.st.profile));
         if (this.p.language && this.p.language !== lang && !localStorage.getItem("rba.lang")) { lang = this.p.language; applyLang(); }
         this.render();
       } catch (err) { put($("bizBody"), h("p", { class: "note err", text: err.message })); }
@@ -387,15 +388,19 @@
       try { this.render(await api("/api/marketing")); } catch (err) { put($("mktBody"), h("p", { class: "note err", text: err.message })); }
     },
     async act(action, body, confirmText) {
+      if (this.busy) return;   // ikki marta bosilsa — ikkinchisi e'tiborga olinmaydi (post ikki marta joylanmasin)
       if (confirmText && !confirm(confirmText)) return;
+      this.busy = true;
+      $("mktBody").querySelectorAll("button").forEach((b) => (b.disabled = true));
       try {
         const r = await post("/api/marketing/" + action, body);
         toast(r.message || "OK", !r.ok);
       } catch (err) { toast(err.message, true); }
+      this.busy = false;
       this.load();
     },
     render(d) {
-      const ST = { plan: tr("rejada", "в плане"), ready: tr("tayyor — tasdiq kutmoqda", "готов — ждёт подтверждения"), published: tr("joylangan", "опубликован"), error: tr("xato", "ошибка"), skipped: tr("bekor", "отменён") };
+      const ST = { publishing: tr("joylanmoqda…", "публикуется…"), plan: tr("rejada", "в плане"), ready: tr("tayyor — tasdiq kutmoqda", "готов — ждёт подтверждения"), published: tr("joylangan", "опубликован"), error: tr("xato", "ошибка"), skipped: tr("bekor", "отменён") };
       const queue = d.queue.length ? h("table", { class: "tbl" }, h("tbody", {}, d.queue.map((p) => h("tr", {},
         h("td", { text: p.day || "" }), h("td", {}, h("b", { text: p.topic || "" }), p.hook ? h("div", { class: "muted small", text: "🎣 " + p.hook }) : null,
           p.result ? h("div", { class: "small " + (p.status === "error" ? "flag" : "muted"), text: p.result }) : null,
