@@ -1,0 +1,17 @@
+# Qo'shimcha imkoniyatlar (ovoz, video, nutqni matnga o'girish, hujjatlar, YouTube tahlili).
+# install.bat ularni o'rnatishga urinadi; birortasi o'rnatilmasa ham Jarvis ishlayveradi.
+faster-whisper==1.2.1
+kokoro-onnx==0.6.1
+markitdown==0.1.9
+numpy
+pedalboard==0.9.26
+py-tgcalls==3.0.1
+pywin32
+pywinauto==0.6.9
+PyYAML==6.0.3
+scenedetect==0.7.3
+soundfile==0.14.0
+trafilatura==2.3.1
+youtube-comment-downloader==0.1.84
+youtube-transcript-api==1.2.5
+opencv-python-headless

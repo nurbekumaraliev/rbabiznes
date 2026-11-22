@@ -1,0 +1,21 @@
+# Biznes ma'lumotlari va kalitlar — HECH QACHON GitHub'ga yuklanmaydi
+/.env
+/data/*
+!/data/prompts/
+!/data/knowledge/
+/data/knowledge_index.db
+/workspace/
+/youtube/
+/tools/
+/.venv*/
+__pycache__/
+*.pyc
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.session
+*.bak
+*.tmp
+rba-restart.log
+jarvis-restart.log

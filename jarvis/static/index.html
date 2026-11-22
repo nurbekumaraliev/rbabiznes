@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RBA Biznes</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%234fd1ff' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%234fd1ff'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=20261123a">
+  <script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js");</script>
+</head>
+<body>
+  <header class="top">
+    <button class="orb" id="orb" title="Gapirishni to'xtatish" aria-label="Jarvis holati">
+      <span class="ring r1"></span><span class="ring r2"></span><span class="core"></span>
+    </button>
+    <div class="title">
+      <h1>RBA BIZNES</h1>
+      <p id="state">Ulanmoqda…</p>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist">
+      <button role="tab" data-view="chat" class="active">RBA</button>
+      <button role="tab" data-view="biz">Biznes</button>
+      <button role="tab" data-view="office">Ofis <span class="dot ok" id="officeBusy" hidden></span></button>
+      <button role="tab" data-view="seller">Sotuvchi <span class="dot" id="sellerUnread" hidden></span></button>
+      <button role="tab" data-view="crm">CRM</button>
+      <button role="tab" data-view="fin">Moliya</button>
+      <button role="tab" data-view="mkt">Marketing</button>
+      <button role="tab" data-view="int">Integratsiyalar</button>
+    </nav>
+    <select id="langSel" class="langsel" title="Til / Язык" aria-label="Til"><option value="uz">UZ</option><option value="ru">RU</option></select>
+    <button class="autopill" id="autoPill" type="button" title="Bosing: yoqish / o'chirish">🛡 Ruxsat so'raydi</button>
+    <div class="actions chat-only">
+      <button class="ghost" id="settingsBtn" aria-expanded="false" title="Ovoz va tinglash sozlamalari">⚙</button>
+      <button class="ghost" id="newChat" title="Yangi suhbat boshlash">＋ Yangi</button>
+    </div>
+  </header>
+
+  <section class="settings chat-only" id="settings" hidden>
+    <label class="field"><span>Yordamchi ovozi</span><select id="voice"></select></label>
+    <label class="field"><span>Nutqni tanish tili</span>
+      <select id="lang">
+        <option value="uz-UZ">O'zbekcha</option>
+        <option value="ru-RU">Ruscha</option>
+        <option value="en-US">Inglizcha</option>
+      </select>
+    </label>
+    <label class="switch"><input type="checkbox" id="speakToggle" checked><span>Javoblarni ovoz bilan o'qish</span></label>
+    <label class="switch"><input type="checkbox" id="wakeToggle"><span>Doimiy tinglash ("Jarvis" deb chaqirasiz)</span></label>
+    <label class="switch warn"><input type="checkbox" id="autoToggle"><span>Avto rejim — buyruqlarni ruxsat so'ramasdan bajarish</span></label>
+    <p class="meta" id="meta"></p>
+  </section>
+
+  <!-- ============ JARVIS (chat) ============ -->
+  <section class="view" id="view-chat">
+    <div class="banner" id="keyBanner" hidden>
+      Tizimning "miyasi" (AI) hali ulanmagan. <button class="link" data-goto="int">Integratsiyalar</button> bo'limida
+      <b>Google Gemini</b> kalitini kiriting — 2 daqiqa, bepul.
+    </div>
+    <main id="scroll">
+      <div class="messages" id="messages"></div>
+      <div class="empty" id="empty">
+        <p class="hello">Salom! Men RBA — biznesingizning onlayn jamoasi. Nima qilamiz?</p>
+        <div class="chips">
+          <button class="chip">Bugun ishlar qalay? Sotuv, to'lovlar va reklama bo'yicha qisqa hisobot ber</button>
+          <button class="chip">Shu mahsulotimiz uchun 20 soniyalik reklama videosi yasa: </button>
+          <button class="chip">7 kunlik kontent reja tuz</button>
+          <button class="chip">Instagram uchun reklama kampaniyasi tayyorla (to'xtatilgan holatda)</button>
+          <button class="chip">Jim qolgan mijozlar kim? Ularga nima yozamiz?</button>
+          <button class="chip">Narx o'zgardi: </button>
+          <button class="chip">Raqobatchimni tahlil qil: </button>
+        </div>
+      </div>
+    </main>
+    <footer class="composer">
+      <button class="mic" id="mic" title="Gapirish (bosing)" aria-label="Mikrofon">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+      </button>
+      <textarea id="input" rows="1" placeholder="RBA'ga yozing yoki mikrofonni bosib gapiring…"></textarea>
+      <button class="send" id="send" title="Yuborish (Enter)">Yuborish</button>
+    </footer>
+  </section>
+
+  <!-- ============ OFIS (agentlar) ============ -->
+  <section class="view" id="view-office" hidden>
+    <div class="page office-page">
+      <div class="page-head"><h2>Ofis — biznesingiz jamoasi</h2><span class="muted" id="officeCount"></span></div>
+      <p class="muted office-hint">RBA ishni bo'limlarga bo'lib beradi. Tarkib biznesingiz sohasiga qarab tanlangan. Ish kelgan agent dam olish xonasidan chiqib stoliga
+        boradi va kompyuterda ishlaydi; ishni tugatgach dam olish xonasiga qaytadi. Odamchani bosing — nima qilayotgani chiqadi.</p>
+      <p class="note err" id="officeErr" hidden></p>
+      <div class="office-live" id="officeLive"></div>
+      <div class="office-tools">
+        <span class="seg" role="group" aria-label="Ko'rinish">
+          <button class="ghost" id="officeMode2d" type="button">2D</button><button class="ghost" id="officeMode3d" type="button">3D</button><button class="ghost" id="officeMode4d" type="button" title="3D + jonli vaqt, ovoz, effektlar, kino-kamera">4D</button>
+        </span>
+        <button class="ghost" id="officeZoomOut" title="Kichraytirish">−</button>
+        <span class="muted" id="officeZoomLbl">Sig'dirilgan</span>
+        <button class="ghost" id="officeZoomIn" title="Kattalashtirish">＋</button>
+        <button class="ghost" id="officeZoomFit">⤢ Butun ofis</button>
+        <span class="muted office-tip">Agentni yoki pastdagi kartani bosing — yaqindan ko'rsatadi</span>
+      </div>
+      <div class="office-stage" id="officeStage"><canvas id="officeCanvas"></canvas></div>
+      <div class="office-3d" id="office3dBox" hidden><p class="muted" id="office3dMsg">3D ofis yuklanmoqda…</p>
+        <div class="o3d-bar"><button type="button" id="o3dTour">🎥 Kino</button><button type="button" id="o3dSound" hidden>🔇 Ovoz</button></div></div>
+      <div class="office-info" id="officeInfo" hidden></div>
+      <div class="office-teams" id="officeTeams"></div>
+      <h3 class="osec">🏛 Tuzilma — kim kimga hisobot beradi</h3>
+      <div class="office-org" id="officeOrg"></div>
+      <div class="osec-row">
+        <h3 class="osec">📑 Hisobotlar</h3>
+        <div class="oauto">
+          <label class="switch"><input type="checkbox" id="oAuto"><span>Mustaqil ish</span></label>
+          <label>Ertalab <input type="time" id="oMorning"></label>
+          <label>Kechqurun <input type="time" id="oEvening"></label>
+          <label>Ishlar <select id="oMax"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+          <button class="ghost" id="oRunMorning" type="button">▶ Kun rejasi</button>
+          <button class="ghost" id="oRunEvening" type="button">📊 Kunlik hisobot</button>
+        </div>
+      </div>
+      <p class="muted ohint">Har kuni ertalab Direktor kun rejasini tuzib jamoalarga xavfsiz ishlar beradi, kechqurun kunlik
+        hisobotni sizga Telegram va shu yerga yuboradi. Xavfli amallar (yuklash, yuborish, o'chirish) mustaqil rejimda qilinmaydi.</p>
+      <div class="office-reports" id="officeReports"><p class="muted">Hali hisobot yo'q.</p></div>
+    </div>
+  </section>
+
+  <!-- ============ SOTUVCHI ============ -->
+  <section class="view" id="view-seller" hidden>
+    <div class="seller">
+      <aside class="convs">
+        <div class="convs-head">
+          <b>Mijozlar</b>
+          <div class="chans" id="sellerChans"></div>
+        </div>
+        <button class="conv test" id="testConv">
+          <span class="ch">🧪</span><span class="cn"><b>Sinov suhbati</b><small>O'zingiz mijoz bo'lib sinab ko'ring</small></span>
+        </button>
+        <div id="convList"></div>
+      </aside>
+      <section class="thread">
+        <div class="thread-head" id="threadHead"><span class="muted">Ro'yxatdan suhbatni tanlang</span></div>
+        <div class="thread-body" id="threadBody"></div>
+        <form class="thread-input" id="threadForm" hidden>
+          <input id="threadText" autocomplete="off" placeholder="Javob yozing…">
+          <button class="send">Yuborish</button>
+        </form>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============ BIZNES (tanishuv va profil) ============ -->
+  <section class="view" id="view-biz" hidden>
+    <div class="page"><div class="page-head"><h2>Biznes — tanishuv va sozlamalar</h2></div>
+      <div id="bizBody"><p class="muted">Yuklanmoqda…</p></div></div>
+  </section>
+
+  <!-- ============ CRM ============ -->
+  <section class="view" id="view-crm" hidden>
+    <div class="page wide"><div class="page-head"><h2>CRM — bitimlar voronkasi</h2></div>
+      <div id="crmBody"><p class="muted">Yuklanmoqda…</p></div></div>
+  </section>
+
+  <!-- ============ MOLIYA ============ -->
+  <section class="view" id="view-fin" hidden>
+    <div class="page"><div class="page-head"><h2>Moliya — nazorat va hisobot</h2></div>
+      <div id="finBody"><p class="muted">Yuklanmoqda…</p></div></div>
+  </section>
+
+  <!-- ============ MARKETING ============ -->
+  <section class="view" id="view-mkt" hidden>
+    <div class="page"><div class="page-head"><h2>Marketing — kontent va reklama</h2></div>
+      <div id="mktBody"><p class="muted">Yuklanmoqda…</p></div></div>
+  </section>
+
+  <!-- ============ INTEGRATSIYALAR ============ -->
+  <section class="view" id="view-int" hidden>
+    <div class="page">
+      <div class="page-head"><h2>Integratsiyalar</h2><span class="muted" id="llmStatus"></span></div>
+      <div id="intBody"><p class="muted">Yuklanmoqda…</p></div>
+    </div>
+  </section>
+
+  <script src="/static/app.js?v=20261123a"></script>
+  <script src="/static/views.js?v=20261123a"></script>
+  <script src="/static/office.js?v=20261121y"></script>
+  <script src="/static/biznes.js?v=20261123a"></script>
+</body>
+</html>
